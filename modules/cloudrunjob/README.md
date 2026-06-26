@@ -17,13 +17,23 @@ internally — no `init` object plumbing for the consumer.
 A job is not bound by the 60-minute request timeout because nothing waits on an
 HTTP response. `job_config.timeout_seconds` accepts up to `604800` (7 days).
 
-## Prerequisites (consumer-owned)
+## Prerequisites (provisioned once per project)
 
 - An **Artifact Registry** Docker repo for the job images (e.g.
-  `cloud-run-source-deploy`). It is shared per project across all jobs, so the
-  **consumer** creates it once — the module does not (two job instances must not
-  both try to create the same repo). See the example in
-  `dataproduct-examples-insight/terraform/examples_cloudrunjob.tf`.
+  `cloud-run-source-deploy`). It is shared per project across all jobs and is
+  **not** created by this module — nor, in practice, by the consumer's dataform
+  Terraform: the deploy service account does not (and should not need to) hold
+  `artifactregistry.repositories.create`. Have a project admin create it once:
+
+  ```bash
+  gcloud artifacts repositories create cloud-run-source-deploy \
+    --repository-format=docker --location=europe-west1 --project=<project>
+  ```
+
+  Terraform applies cleanly without it because the job runs on the placeholder
+  image until CI pushes the first real image. See
+  `dataproduct-examples-insight/terraform/examples_cloudrunjob.tf` for a
+  consumer that wires the module this way.
 - APIs enabled in the project: `run`, `cloudscheduler`, `artifactregistry`,
   `cloudbuild` (+ `secretmanager` if using `gsm_secrets`).
 
