@@ -1,0 +1,45 @@
+name: 'Terraform Main Branch Validation'
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  terraform:
+    name: 'Terraform Validation'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ~1.4
+
+      - name: Terraform Format Check
+        run: terraform fmt -check -recursive
+
+      - name: Terraform Init
+        run: |
+          cd modules/cloudrunjob
+          terraform init
+
+      - name: Terraform Validate
+        run: |
+          cd modules/cloudrunjob
+          terraform validate
+
+      - name: Setup TFLint
+        uses: terraform-linters/setup-tflint@v4
+        with:
+          tflint_version: latest
+
+      - name: Init TFLint
+        run: tflint --init
+
+      - name: Run TFLint
+        run: |
+          cd modules/cloudrunjob
+          tflint

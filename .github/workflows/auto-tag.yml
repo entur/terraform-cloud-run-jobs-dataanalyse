@@ -1,0 +1,72 @@
+name: Auto Tag Management
+
+on:
+  pull_request:
+    types: [closed]
+    branches:
+      - main
+    paths:
+      - 'modules/cloudrunjob/**/*.tf'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: read
+
+jobs:
+  version-management:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Get branch name
+        id: branch
+        run: |
+          if [ "${{ github.event_name }}" == "workflow_dispatch" ]; then
+            branch_name="fix/manual-trigger"
+          else
+            branch_name="${{ github.event.pull_request.head.ref }}"
+          fi
+          echo "branch_name=$branch_name" >> $GITHUB_OUTPUT
+
+      - name: Calculate version
+        id: version
+        run: |
+          set -e
+          latest_tag=$(git tag --list 'v*.*.*' --sort=-v:refname | head -1)
+          latest_tag=${latest_tag:-v0.0.0}
+          version=${latest_tag#v}
+          IFS='.' read -r major minor patch <<< "$version"
+          branch_name="${{ steps.branch.outputs.branch_name }}"
+          # fix/bugfix branches -> patch bump; everything else -> minor bump
+          if [[ "$branch_name" =~ ^(fix|bugfix)[/-] ]]; then
+            new_minor=$minor; new_patch=$((patch + 1))
+          else
+            new_minor=$((minor + 1)); new_patch=0
+          fi
+          new_tag="v${major}.${new_minor}.${new_patch}"
+          major_tag="v${major}"
+          echo "new_tag=$new_tag" >> $GITHUB_OUTPUT
+          echo "major_tag=$major_tag" >> $GITHUB_OUTPUT
+
+      - name: Configure Git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+      - name: Create and push tags
+        run: |
+          set -e
+          new_tag="${{ steps.version.outputs.new_tag }}"
+          major_tag="${{ steps.version.outputs.major_tag }}"
+          if git rev-parse "$new_tag" >/dev/null 2>&1; then
+            echo "::error::Tag $new_tag already exists"; exit 1
+          fi
+          git tag "$new_tag"
+          git push origin "$new_tag"
+          git tag -f "$major_tag" "$new_tag"
+          git push -f origin "$major_tag"
